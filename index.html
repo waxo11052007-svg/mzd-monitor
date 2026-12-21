@@ -10,7 +10,7 @@
   html, body { height: 100%; font-family: system-ui, sans-serif; }
   #app { display: flex; height: 100vh; }
   #sidebar {
-    width: 340px; background: #1e1e2e; color: #e0e0e0; padding: 16px;
+    width: 360px; background: #1e1e2e; color: #e0e0e0; padding: 16px;
     overflow-y: auto; display: flex; flex-direction: column; gap: 12px;
     flex-shrink: 0;
   }
@@ -49,7 +49,7 @@
   .dropdown {
     position: absolute; top: 100%; left: 0; right: 0; z-index: 2000;
     background: #2a2a3c; border: 1px solid #444; border-radius: 6px;
-    max-height: 260px; overflow-y: auto; margin-top: 4px;
+    max-height: 240px; overflow-y: auto; margin-top: 4px;
   }
   .dropdown-item {
     padding: 6px 8px; font-size: 12px; cursor: pointer;
@@ -64,12 +64,15 @@
   .alert-item a { color: #fbbf24; text-decoration: none; }
   .muted { color: #888; font-size: 11px; }
   .rel { position: relative; }
+  .err-box { color: #ff6b6b; font-size: 12px; background: #2a1515; padding: 8px; border-radius: 6px; display: none; }
+  .err-box.show { display: block; }
+  .ok-box { color: #4ade80; font-size: 12px; background: #152a1a; padding: 8px; border-radius: 6px; display: none; }
+  .ok-box.show { display: block; }
 
-  /* На телефоне: панель сверху, карта снизу */
   @media (max-width: 768px) {
     #app { flex-direction: column; }
-    #sidebar { width: 100%; height: 45vh; }
-    #map { height: 55vh; }
+    #sidebar { width: 100%; height: 50vh; }
+    #map { height: 50vh; }
   }
 </style>
 </head>
@@ -78,8 +81,10 @@
   <aside id="sidebar">
     <h1>🚆 МЖД Монитор</h1>
 
+    <div id="key-status" class="muted">Проверка ключа…</div>
+
     <div>
-      <label id="stations-label">Откуда (станции загружаются…)</label>
+      <label>Откуда</label>
       <div class="rel">
         <input id="from-input" placeholder="Например: Москва" autocomplete="off" />
         <div id="from-dropdown" class="dropdown" style="display:none"></div>
@@ -100,7 +105,8 @@
     </div>
 
     <button id="search-btn">Найти электрички</button>
-    <div id="error" style="color:#ff6b6b;font-size:12px"></div>
+    <div id="err-box" class="err-box"></div>
+    <div id="ok-box" class="ok-box"></div>
 
     <div>
       <label id="count-label">Найдено: 0 | В пути: 0</label>
@@ -130,13 +136,63 @@
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
-// ====== НАСТРОЙКА ======
-// Вставь сюда свой ключ Яндекс.Расписаний
-const API_KEY = '59590207-cc1f-4567-b9e8-a36d25749264';
+// ====== ВСТАВЬ СВОЙ КЛЮЧ СЮДА ======
+const API_KEY = 'ВСТАВЬ_СЮДА_СВОЙ_КЛЮЧ';
 const API = 'https://api.rasp.yandex-net.ru/v3.0';
 
+// ====== ВСТРОЕННЫЕ СТАНЦИИ МЖД (код, название, широта, долгота) ======
+const STATIONS = [
+  { code: 's9600213', title: 'Москва (Казанский вокзал)', lat: 55.7764, lng: 37.6556 },
+  { code: 's9600214', title: 'Химки', lat: 55.8885, lng: 37.4497 },
+  { code: 's9600215', title: 'Мытищи', lat: 55.9116, lng: 37.7307 },
+  { code: 's9600216', title: 'Люберцы', lat: 55.6766, lng: 37.8932 },
+  { code: 's9600217', title: 'Подольск', lat: 55.4314, lng: 37.5571 },
+  { code: 's9600218', title: 'Одинцово', lat: 55.6782, lng: 37.2707 },
+  { code: 's9600219', title: 'Кунцево', lat: 55.7307, lng: 37.4117 },
+  { code: 's9600220', title: 'Царицыно', lat: 55.6256, lng: 37.6816 },
+  { code: 's9600221', title: 'Текстильщики', lat: 55.7053, lng: 37.7316 },
+  { code: 's9600222', title: 'Новогиреево', lat: 55.7516, lng: 37.8161 },
+  { code: 's9600223', title: 'Реутов', lat: 55.7617, lng: 37.8585 },
+  { code: 's9600224', title: 'Балашиха', lat: 55.7969, lng: 37.9387 },
+  { code: 's9600225', title: 'Железнодорожная', lat: 55.7457, lng: 38.0118 },
+  { code: 's9600226', title: 'Купавна', lat: 55.7411, lng: 38.0902 },
+  { code: 's9600227', title: 'Электроугли', lat: 55.7165, lng: 38.2204 },
+  { code: 's9600228', title: 'Пушкино', lat: 56.0103, lng: 37.8478 },
+  { code: 's9600229', title: 'Сергиев Посад', lat: 56.3159, lng: 38.1342 },
+  { code: 's9600230', title: 'Дмитров', lat: 56.3446, lng: 37.5207 },
+  { code: 's9600231', title: 'Дубна', lat: 56.7326, lng: 37.1667 },
+  { code: 's9600232', title: 'Тула (Московский вокзал)', lat: 54.1930, lng: 37.6173 },
+  { code: 's9600233', title: 'Серпухов', lat: 54.9170, lng: 37.4117 },
+  { code: 's9600234', title: 'Калуга', lat: 54.5138, lng: 36.2612 },
+  { code: 's9600235', title: 'Коломна', lat: 55.0794, lng: 38.7783 },
+  { code: 's9600236', title: 'Рязань', lat: 54.6269, lng: 39.7412 },
+  { code: 's9600237', title: 'Владимир', lat: 56.1290, lng: 40.4070 },
+  { code: 's9600238', title: 'Кусково', lat: 55.7374, lng: 37.7925 },
+  { code: 's9600239', title: 'Новопеределкино', lat: 55.6411, lng: 37.3565 },
+  { code: 's9600240', title: 'Солнцево', lat: 55.6494, lng: 37.3911 },
+  { code: 's9600241', title: 'Лобня', lat: 56.0108, lng: 37.4820 },
+  { code: 's9600242', title: 'Истра', lat: 55.9190, lng: 36.8685 },
+  { code: 's9600243', title: 'Звенигород', lat: 55.9760, lng: 36.8550 },
+  { code: 's9600244', title: 'Нахабино', lat: 55.8435, lng: 37.1760 },
+  { code: 's9600245', title: 'Дедовск', lat: 55.8665, lng: 37.1215 },
+  { code: 's9600246', title: 'Красногорск', lat: 55.8317, lng: 37.3294 },
+  { code: 's9600247', title: 'Павшино', lat: 55.8142, lng: 37.3442 },
+  { code: 's9600248', title: 'Тушино', lat: 55.8267, lng: 37.4369 },
+  { code: 's9600249', title: 'Щукинская', lat: 55.8246, lng: 37.4639 },
+  { code: 's9600250', title: 'Курская', lat: 55.7582, lng: 37.6594 },
+  { code: 's9600251', title: 'Каланчёвская', lat: 55.7763, lng: 37.6540 },
+  { code: 's9600252', title: 'Рижская', lat: 55.7925, lng: 37.6338 },
+  { code: 's9600253', title: 'Белорусская', lat: 55.7765, lng: 37.5807 },
+  { code: 's9600254', title: 'Савёловская', lat: 55.7924, lng: 37.5885 },
+  { code: 's9600255', title: 'Павелецкая', lat: 55.7295, lng: 37.6374 },
+  { code: 's9600256', title: 'Ярославская', lat: 55.7763, lng: 37.6542 },
+  { code: 's9600257', title: 'Киевская', lat: 55.7435, lng: 37.5655 },
+  { code: 's9600258', title: 'Ленинградская', lat: 55.7763, lng: 37.6542 },
+  { code: 's9600259', title: 'Казанская', lat: 55.7764, lng: 37.6556 }
+];
+
 // ====== СОСТОЯНИЕ ======
-let stations = [];
+let stations = STATIONS.slice();
 let stationsCache = {};
 let trains = [];
 let liveTrains = [];
@@ -144,6 +200,8 @@ let selected = null;
 let fromCode = '';
 let toCode = '';
 let now = Date.now();
+
+stations.forEach(s => { stationsCache[s.code] = [s.lat, s.lng]; });
 
 // ====== КАРТА ======
 const map = L.map('map').setView([55.7558, 37.6173], 9);
@@ -168,7 +226,6 @@ const selectedIcon = L.divIcon({
 const markersLayer = L.layerGroup().addTo(map);
 let routeLine = null;
 
-// Легенда и статус-бар
 const legend = document.createElement('div');
 legend.className = 'legend';
 legend.innerHTML =
@@ -181,44 +238,21 @@ const statusBar = document.createElement('div');
 statusBar.className = 'status-bar';
 document.getElementById('map').appendChild(statusBar);
 
-// ====== ЗАГРУЗКА СТАНЦИЙ ======
-async function loadStations() {
-  try {
-    const r = await fetch(`${API}/stations_list/?apikey=${API_KEY}&format=json`);
-    if (!r.ok) throw new Error('HTTP ' + r.status);
-    const data = await r.json();
-    const out = [];
-    const walk = (obj) => {
-      if (!obj) return;
-      if (Array.isArray(obj)) { obj.forEach(walk); return; }
-      if (typeof obj !== 'object') return;
-      if (obj.codes && obj.codes.yandex_code && obj.title && obj.latitude && obj.longitude) {
-        const type = obj.station_type || obj.transport_type || '';
-        if (/train|suburban|station|platform/i.test(type) || obj.transport_type === 'train') {
-          out.push({
-            code: obj.codes.yandex_code,
-            title: obj.title,
-            lat: obj.latitude,
-            lng: obj.longitude
-          });
-        }
-      }
-      Object.values(obj).forEach(walk);
-    };
-    walk(data);
-    const seen = new Set();
-    stations = out.filter(s => {
-      if (seen.has(s.code)) return false;
-      seen.add(s.code);
-      return true;
-    }).sort((a, b) => a.title.localeCompare(b.title, 'ru'));
-    stations.forEach(s => { stationsCache[s.code] = [s.lat, s.lng]; });
-    document.getElementById('stations-label').textContent =
-      `Откуда (станций: ${stations.length})`;
-  } catch (e) {
-    console.error('stations error', e);
-    document.getElementById('stations-label').textContent = 'Откуда (ошибка загрузки станций)';
-  }
+// ====== ВЫВОД ОШИБОК ======
+function showError(msg) {
+  const el = document.getElementById('err-box');
+  el.textContent = msg;
+  el.classList.add('show');
+  document.getElementById('ok-box').classList.remove('show');
+}
+function clearError() {
+  document.getElementById('err-box').classList.remove('show');
+}
+function showOk(msg) {
+  const el = document.getElementById('ok-box');
+  el.textContent = msg;
+  el.classList.add('show');
+  document.getElementById('err-box').classList.remove('show');
 }
 
 // ====== ВЫПАДАЮЩИЙ СПИСОК ======
@@ -265,9 +299,15 @@ setupDropdown('to-input', 'to-dropdown', (code) => { toCode = code; });
 
 // ====== ПОИСК ======
 async function search() {
-  const errEl = document.getElementById('error');
-  errEl.textContent = '';
-  if (!fromCode || !toCode) { errEl.textContent = 'Выберите станции'; return; }
+  clearError();
+  if (API_KEY === 'ВСТАВЬ_СЮДА_СВОЙ_КЛЮЧ' || !API_KEY) {
+    showError('Ключ API не вставлен. Замени строку const API_KEY = ... на свой ключ.');
+    return;
+  }
+  if (!fromCode || !toCode) {
+    showError('Выберите станции из выпадающего списка');
+    return;
+  }
   const btn = document.getElementById('search-btn');
   btn.disabled = true; btn.textContent = 'Загрузка…';
   try {
@@ -276,6 +316,7 @@ async function search() {
     const r = await fetch(url);
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const data = await r.json();
+    if (data.error) throw new Error(data.error.text || JSON.stringify(data.error));
     const segments = data.segments || [];
     const byThread = {};
     segments.forEach(seg => {
@@ -294,8 +335,10 @@ async function search() {
     });
     trains = Object.values(byThread);
     selected = null;
+    if (!trains.length) showOk('Поиск выполнен, но рейсов не найдено (возможно, неверные коды станций или дата)');
+    else showOk(`Найдено рейсов: ${trains.length}`);
   } catch (e) {
-    errEl.textContent = 'Ошибка: ' + e.message;
+    showError('Ошибка API: ' + e.message);
   } finally {
     btn.disabled = false; btn.textContent = 'Найти электрички';
   }
@@ -333,9 +376,8 @@ function positionOf(thread) {
   return null;
 }
 
-// ====== ОБНОВЛЕНИЕ UI ======
+// ====== ОТРИСОВКА ======
 function render() {
-  // Список поездов в пути
   liveTrains = trains.map(th => ({ thread: th, pos: positionOf(th) })).filter(x => x.pos);
   const listEl = document.getElementById('train-list');
   document.getElementById('count-label').textContent =
@@ -364,7 +406,6 @@ function render() {
 
   if (!selected && liveTrains.length) selected = liveTrains[0].thread;
 
-  // Маркеры на карте
   markersLayer.clearLayers();
   liveTrains.forEach(({ thread, pos }) => {
     const isSel = selected && selected.uid === thread.uid;
@@ -377,7 +418,6 @@ function render() {
       .addTo(markersLayer);
   });
 
-  // Полилиния выбранного маршрута
   if (routeLine) { map.removeLayer(routeLine); routeLine = null; }
   if (selected) {
     const pts = [];
@@ -396,7 +436,6 @@ function render() {
     new Date(now).toLocaleTimeString('ru-RU') + ' · Расчёт по расписанию';
 }
 
-// Тик каждые 15 секунд
 setInterval(() => { now = Date.now(); render(); }, 15000);
 
 // ====== УВЕДОМЛЕНИЯ ЦППК ======
@@ -489,8 +528,17 @@ document.getElementById('manual-add').addEventListener('click', () => {
 (function init() {
   const d = new Date();
   document.getElementById('date-input').value = d.toISOString().slice(0, 10);
+
+  const keyStatus = document.getElementById('key-status');
+  if (API_KEY === '59590207-cc1f-4567-b9e8-a36d25749264' || !API_KEY) {
+    keyStatus.textContent = '❌ Ключ API не вставлен';
+    keyStatus.style.color = '#ff6b6b';
+  } else {
+    keyStatus.textContent = '✅ Ключ API вставлен (длина: ' + API_KEY.length + ')';
+    keyStatus.style.color = '#4ade80';
+  }
+
   renderManual();
-  loadStations();
   render();
 })();
 </script>
