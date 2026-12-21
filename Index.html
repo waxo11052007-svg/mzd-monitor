@@ -1,0 +1,701 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>МЖД Монитор</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<style>
+  :root {
+    --bg: #0f1115; --panel: #171a21; --panel-2: #1f2430;
+    --text: #e8ecf3; --muted: #8b93a7; --accent: #ff3b4f;
+    --accent-2: #3ddc84; --border: #2a3040; --blue: #3b82f6;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; overflow: hidden; }
+  .app { display: flex; height: 100vh; width: 100vw; overflow: hidden; }
+  .nav { width: 76px; background: var(--panel); border-right: 1px solid var(--border); display: flex; flex-direction: column; align-items: center; padding: 14px 0; gap: 8px; flex-shrink: 0; z-index: 50; }
+  .logo { width: 44px; height: 44px; border-radius: 12px; background: linear-gradient(135deg, var(--accent), #ff8a5b); display: flex; align-items: center; justify-content: center; font-size: 22px; margin-bottom: 10px; }
+  .nav-btn { width: 56px; height: 56px; border-radius: 14px; background: transparent; border: none; color: var(--muted); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 10px; cursor: pointer; transition: .15s; }
+  .nav-btn .ico { font-size: 20px; line-height: 1; }
+  .nav-btn:hover { background: var(--panel-2); color: var(--text); }
+  .nav-btn.active { background: rgba(255,59,79,.15); color: var(--accent); }
+  .nav-spacer { flex: 1; }
+  .main { flex: 1; position: relative; overflow: hidden; }
+  .view { position: absolute; inset: 0; display: none; }
+  .view.active { display: block; }
+  #map { position: absolute; inset: 0; background: #0c0e12; z-index: 1; }
+  .search-bar { position: absolute; top: 16px; left: 16px; right: 16px; z-index: 20; display: flex; gap: 8px; pointer-events: none; }
+  .search-card { pointer-events: auto; flex: 1; background: rgba(23,26,33,.95); backdrop-filter: blur(12px); border: 1px solid var(--border); border-radius: 16px; padding: 10px; display: flex; flex-direction: column; gap: 8px; box-shadow: 0 10px 30px rgba(0,0,0,.5); }
+  .field-row { display: flex; gap: 8px; align-items: center; }
+  .field { flex: 1; position: relative; }
+  .field input { width: 100%; padding: 10px 12px; background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; color: var(--text); font-size: 13px; outline: none; }
+  .field input:focus { border-color: var(--accent); }
+  .field input::placeholder { color: var(--muted); }
+  .btn { padding: 10px 14px; border-radius: 10px; border: none; font-weight: 600; font-size: 13px; cursor: pointer; transition: .15s; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+  .btn-primary { background: var(--accent); color: #fff; }
+  .btn-primary:hover { background: #e32c40; }
+  .btn-primary:disabled { background: #5a2a30; cursor: not-allowed; }
+  .btn-ghost { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); }
+  .btn-ghost:hover { background: #2a3140; }
+  .dropdown { position: absolute; top: 100%; left: 0; right: 0; margin-top: 6px; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; max-height: 220px; overflow-y: auto; z-index: 100; box-shadow: 0 12px 30px rgba(0,0,0,.6); }
+  .dropdown-item { padding: 9px 12px; font-size: 12px; cursor: pointer; border-bottom: 1px solid var(--border); }
+  .dropdown-item:last-child { border-bottom: none; }
+  .dropdown-item:hover { background: var(--panel-2); }
+  .dropdown-item .code { color: var(--muted); font-size: 10px; }
+  .msg { font-size: 12px; padding: 8px 10px; border-radius: 8px; display: none; }
+  .msg.show { display: block; }
+  .msg.error { background: rgba(255,59,79,.15); color: #ff8a9a; border: 1px solid rgba(255,59,79,.3); }
+  .msg.ok { background: rgba(61,220,132,.12); color: var(--accent-2); border: 1px solid rgba(61,220,132,.3); }
+  .trains-panel { position: absolute; bottom: 16px; left: 16px; right: 16px; z-index: 20; max-height: 38vh; display: flex; flex-direction: column; pointer-events: none; }
+  .trains-card { pointer-events: auto; background: rgba(23,26,33,.95); backdrop-filter: blur(12px); border: 1px solid var(--border); border-radius: 16px; padding: 12px; overflow-y: auto; box-shadow: 0 10px 30px rgba(0,0,0,.5); }
+  .trains-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; font-size: 13px; font-weight: 600; }
+  .trains-head .count { color: var(--muted); font-weight: 400; font-size: 12px; }
+  .train-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; background: var(--panel-2); border-radius: 12px; margin-bottom: 6px; cursor: pointer; border-left: 3px solid var(--accent); transition: .15s; }
+  .train-row:hover { background: #2a3140; }
+  .train-row.selected { border-left-color: var(--accent-2); background: #243a2c; }
+  .train-row .num { font-weight: 700; font-size: 13px; color: #fff; }
+  .train-row .route { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .train-row .progress { margin-left: auto; font-size: 11px; color: var(--accent-2); font-weight: 600; }
+  .page { height: 100%; overflow-y: auto; padding: 20px 24px 24px; background: var(--bg); }
+  .page-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; }
+  .page-title { font-size: 20px; font-weight: 700; }
+  .page-subtitle { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px; }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 16px; padding: 16px; }
+  .card-title { font-size: 14px; font-weight: 600; margin-bottom: 10px; }
+  .field-block { margin-bottom: 10px; }
+  .field-block label { display: block; font-size: 11px; color: var(--muted); margin-bottom: 4px; }
+  .field-block input { width: 100%; padding: 9px 11px; background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; color: var(--text); font-size: 13px; }
+  .alert { background: var(--panel-2); border-left: 3px solid #f59e0b; border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; font-size: 12px; }
+  .alert.manual { border-left-color: var(--blue); }
+  .alert a { color: #fbbf24; text-decoration: none; }
+  .alert .src { font-size: 10px; color: var(--muted); margin-top: 4px; }
+  .alert .del { background: transparent; border: none; color: #ff6b6b; font-size: 11px; cursor: pointer; margin-top: 4px; padding: 0; }
+  .muted { color: var(--muted); font-size: 12px; }
+  .auth-tabs { display: flex; gap: 8px; margin-bottom: 12px; }
+  .auth-tab { flex: 1; padding: 10px; background: var(--panel-2); color: var(--muted); border: 1px solid var(--border); border-radius: 10px; text-align: center; font-size: 13px; cursor: pointer; }
+  .auth-tab.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .leaflet-container { background: #0c0e12 !important; font-family: inherit !important; }
+  .leaflet-popup-content-wrapper, .leaflet-popup-tip { background: var(--panel) !important; color: var(--text) !important; border: 1px solid var(--border) !important; }
+  @media (max-width: 768px) {
+    .app { flex-direction: column-reverse; }
+    .nav { width: 100%; height: 64px; flex-direction: row; justify-content: space-around; padding: 0 8px; border-right: none; border-top: 1px solid var(--border); gap: 0; }
+    .logo { display: none; }
+    .nav-btn { width: auto; height: 48px; padding: 0 14px; flex-direction: column; gap: 2px; font-size: 9px; }
+    .nav-spacer { display: none; }
+    .search-bar { top: 10px; left: 10px; right: 10px; }
+    .trains-panel { bottom: 10px; left: 10px; right: 10px; max-height: 34vh; }
+    .page { padding: 14px; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="nav">
+    <div class="logo">🚆</div>
+    <button class="nav-btn active" data-view="map"><span class="ico">🗺️</span><span>Карта</span></button>
+    <button class="nav-btn" data-view="schedule"><span class="ico">📋</span><span>Расписание</span></button>
+    <button class="nav-btn" data-view="alerts"><span class="ico">⚠️</span><span>Отмены</span></button>
+    <button class="nav-btn" data-view="profile"><span class="ico">👤</span><span>Вход</span></button>
+    <div class="nav-spacer"></div>
+  </nav>
+
+  <main class="main">
+    <section class="view active" id="view-map">
+      <div id="map"></div>
+      <div class="search-bar">
+        <div class="search-card">
+          <div class="field-row">
+            <div class="field">
+              <input id="from-input" placeholder="Откуда (напр. Москва / МЦД)" autocomplete="off" />
+              <div id="from-dropdown" class="dropdown" style="display:none"></div>
+            </div>
+            <div class="field">
+              <input id="to-input" placeholder="Куда" autocomplete="off" />
+              <div id="to-dropdown" class="dropdown" style="display:none"></div>
+            </div>
+          </div>
+          <div class="field-row">
+            <div class="field" style="max-width: 160px;"><input id="date-input" type="date" /></div>
+            <button id="search-btn" class="btn btn-primary" style="flex:1">Найти электрички</button>
+          </div>
+          <div id="err-box" class="msg error"></div>
+          <div id="ok-box" class="msg ok"></div>
+        </div>
+      </div>
+
+      <div class="trains-panel">
+        <div class="trains-card" id="trains-card" style="display:none">
+          <div class="trains-head"><span>Поезда в пути</span><span class="count" id="count-label">0</span></div>
+          <div id="train-list"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="view" id="view-schedule">
+      <div class="page">
+        <div class="page-head">
+          <div><div class="page-title">📋 Расписание</div><div class="page-subtitle">Все рейсы по выбранному направлению</div></div>
+          <button class="btn btn-ghost" id="schedule-refresh">Обновить</button>
+        </div>
+        <div id="schedule-list" class="grid"></div>
+      </div>
+    </section>
+
+    <section class="view" id="view-alerts">
+      <div class="page">
+        <div class="page-head">
+          <div><div class="page-title">⚠️ Отмены и изменения</div><div class="page-subtitle">Уведомления ЦППК и отмены</div></div>
+          <button class="btn btn-ghost" id="alerts-btn">Обновить ЦППК</button>
+        </div>
+        <div class="grid">
+          <div class="card"><div class="card-title">Уведомления ЦППК</div><div id="cppk-alerts"><div class="muted">Нажмите «Обновить ЦППК»</div></div></div>
+          <div class="card" id="admin-alert-card" style="display:none">
+            <div class="card-title">Добавить отмену (админ)</div>
+            <div class="field-block"><label>Заголовок</label><input id="manual-title" placeholder="Напр. Отмена №6123" /></div>
+            <div class="field-block"><label>Описание / период</label><input id="manual-text" placeholder="С 20 по 25 декабря" /></div>
+            <button id="manual-add" class="btn btn-primary" style="width:100%">Добавить</button>
+          </div>
+          <div class="card" style="grid-column: 1 / -1">
+            <div class="card-title">Сохранённые отмены</div>
+            <div id="manual-alerts"><div class="muted">Пока нет записей</div></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="view" id="view-profile">
+      <div class="page">
+        <div class="page-head"><div><div class="page-title">👤 Профиль</div><div class="page-subtitle">Вход и регистрация</div></div></div>
+        <div class="grid">
+          <div class="card" id="auth-card">
+            <div class="auth-tabs">
+              <div class="auth-tab active" id="tab-login">Вход</div>
+              <div class="auth-tab" id="tab-register">Регистрация</div>
+            </div>
+            <div class="field-block"><label>Логин</label><input id="auth-login" autocomplete="username" /></div>
+            <div class="field-block"><label>Пароль</label><input id="auth-password" type="password" autocomplete="current-password" /></div>
+            <button id="auth-submit" class="btn btn-primary" style="width:100%">Войти</button>
+            <div id="auth-msg" class="msg error" style="margin-top:8px"></div>
+          </div>
+          <div class="card" id="profile-card" style="display:none">
+            <div class="card-title">Вы вошли как <span id="profile-login"></span></div>
+            <div id="profile-role" class="muted" style="margin-bottom:10px"></div>
+            <button id="logout-btn" class="btn btn-ghost" style="width:100%">Выйти</button>
+          </div>
+          <div class="card">
+            <div class="card-title">Статус</div>
+            <div id="profile-stations-status" class="muted">Станции: загружены локально</div>
+            <div id="profile-proxy-status" class="muted" style="margin-top:8px">Карта: OpenStreetMap (Leaflet)</div>
+          </div>
+          <div class="card">
+            <div class="card-title">О проекте</div>
+            <div class="muted">МЖД Монитор — мониторинг электричек МЖД, МЦД и МЦК.<br>Позиция поездов — расчёт по расписанию, не GPS.</div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const API_KEY = '59590207-cc1f-4567-b9e8-a36d25749264';
+const API = 'https://api.rasp.yandex-net.ru/v3.0';
+const PROXY = 'https://nazemka.na4u.ru/proxy.php?url=';
+const DATA_URL = 'https://nazemka.na4u.ru/data.php?action=';
+
+// Все станции МЦД-1..4, МЦК и пригорода (код, название, широта, долгота)
+const STATIONS_RAW = [
+  // МЦД-1
+  ['s9601209','Лобня',56.0108,37.4820],['s9601210','Шереметьевская',56.0031,37.5025],
+  ['s9601211','Водники',55.9939,37.5170],['s9601212','Долгопрудная',55.9836,37.5218],
+  ['s9601213','Новодачная',55.9692,37.5265],['s9601214','Марк',55.9587,37.5315],
+  ['s9601215','Лианозово',55.9476,37.5358],['s9601216','Бескудниково',55.9326,37.5415],
+  ['s9601217','Дегунино',55.9186,37.5458],['s9601218','Окружная',55.9053,37.5480],
+  ['s9601219','Тимирязевская',55.8180,37.5745],['s9601220','Дмитровская',55.8065,37.5800],
+  ['s9601221','Савёловская',55.7924,37.5885],['s9601222','Белорусская',55.7765,37.5807],
+  ['s9601223','Беговая',55.7735,37.5500],['s9601224','Тестовская',55.7635,37.5245],
+  ['s9601225','Фили',55.7428,37.5120],['s9601226','Славянский бульвар',55.7278,37.4705],
+  ['s9601227','Кунцевская',55.7308,37.4115],['s9601228','Рабочий Посёлок',55.7268,37.3910],
+  ['s9601229','Сетунь',55.7185,37.3810],['s9601230','Немчиновка',55.7080,37.3680],
+  ['s9601231','Сколково',55.6945,37.3520],['s9601232','Баковка',55.6850,37.3400],
+  ['s9601233','Одинцово',55.6782,37.2707],
+  // МЦД-2
+  ['s9601301','Нахабино',55.8435,37.1760],['s9601302','Аникеевка',55.8350,37.2000],
+  ['s9601303','Опалиха',55.8250,37.2300],['s9601304','Красногорск',55.8317,37.3294],
+  ['s9601305','Павшино',55.8142,37.3442],['s9601306','Пенягино',55.8080,37.3600],
+  ['s9601307','Волоколамская',55.8055,37.3750],['s9601308','Трикотажная',55.8030,37.3900],
+  ['s9601309','Тушино',55.8267,37.4369],['s9601310','Щукинская',55.8246,37.4639],
+  ['s9601311','Стрешнево',55.8135,37.4900],['s9601312','Красный Балтиец',55.8050,37.5100],
+  ['s9601313','Гражданская',55.7980,37.5300],['s9601314','Дмитровская',55.8065,37.5800],
+  ['s9601315','Марьина Роща',55.7980,37.6150],['s9601316','Рижская',55.7925,37.6338],
+  ['s9601317','Каланчёвская',55.7763,37.6540],['s9601318','Курская',55.7582,37.6594],
+  ['s9601319','Москва-Товарная',55.7550,37.6650],['s9601320','Серп и Молот',55.7480,37.6820],
+  ['s9601321','Калитники',55.7405,37.6990],['s9601322','Новохохловская',55.7330,37.7150],
+  ['s9601323','Текстильщики',55.7053,37.7316],['s9601324','Печатники',55.6900,37.7350],
+  ['s9601325','Люблино',55.6760,37.7520],['s9601326','Депо',55.6650,37.7650],
+  ['s9601327','Перерва',55.6580,37.7750],['s9601328','Москворечье',55.6450,37.7850],
+  ['s9601329','Царицыно',55.6256,37.6816],['s9601330','Покровская',55.6200,37.6900],
+  ['s9601331','Красный Строитель',55.6050,37.7050],['s9601332','Битца',55.5900,37.7200],
+  ['s9601333','Бутово',55.5750,37.7350],['s9601334','Щербинка',55.5600,37.7500],
+  ['s9601335','Подольск',55.4314,37.5571],
+  // МЦД-3
+  ['s9601401','Зеленоград-Крюково',56.0000,37.2000],['s9601402','Малино',55.9900,37.2200],
+  ['s9601403','Фирсановская',55.9800,37.2400],['s9601404','Сходня',55.9700,37.2600],
+  ['s9601405','Подрезково',55.9600,37.2800],['s9601406','Новоподрезково',55.9500,37.3000],
+  ['s9601407','Молжаниново',55.9400,37.3200],['s9601408','Химки',55.8885,37.4497],
+  ['s9601409','Левобережная',55.8800,37.4600],['s9601410','Ховрино',55.8700,37.4700],
+  ['s9601411','Грачёвская',55.8600,37.4800],['s9601412','Моссельмаш',55.8500,37.4900],
+  ['s9601413','Лихоборы',55.8400,37.5000],['s9601414','Петровско-Разумовская',55.8300,37.5100],
+  ['s9601415','Останкино',55.8200,37.5200],['s9601416','Рижская',55.7925,37.6338],
+  ['s9601417','Каланчёвская',55.7763,37.6540],['s9601418','Москва-Товарная',55.7550,37.6650],
+  ['s9601419','Серп и Молот',55.7480,37.6820],['s9601420','Андроновка',55.7400,37.7100],
+  ['s9601421','Перово',55.7500,37.7700],['s9601422','Вешняки',55.7600,37.7900],
+  ['s9601423','Выхино',55.7150,37.8200],['s9601424','Косино',55.7050,37.8300],
+  ['s9601425','Ухтомская',55.6950,37.8400],['s9601426','Люберцы',55.6766,37.8932],
+  ['s9601427','Панки',55.6650,37.9100],['s9601428','Томилино',55.6550,37.9300],
+  ['s9601429','Красково',55.6450,37.9500],['s9601430','Малаховка',55.6350,37.9700],
+  ['s9601431','Быково',55.6250,37.9900],['s9601432','Ильинская',55.6150,38.0100],
+  ['s9601433','Отдых',55.6050,38.0300],['s9601434','Кратово',55.5950,38.0500],
+  ['s9601435','Раменское',55.5800,38.2300],
+  // МЦД-4
+  ['s9601501','Апрелевка',55.5500,37.0700],['s9601502','Победа',55.5600,37.0900],
+  ['s9601503','Крёкшино',55.5700,37.1100],['s9601504','Санино',55.5800,37.1300],
+  ['s9601505','Кокошкино',55.5900,37.1500],['s9601506','Толстопальцево',55.6000,37.1700],
+  ['s9601507','Лесной Городок',55.6100,37.1900],['s9601508','Внуково',55.6200,37.2100],
+  ['s9601509','Мичуринец',55.6300,37.2300],['s9601510','Переделкино',55.6400,37.2500],
+  ['s9601511','Солнечная',55.6500,37.2700],['s9601512','Новопеределкино',55.6411,37.3565],
+  ['s9601513','Очаково',55.6600,37.3100],['s9601514','Аминьевская',55.6700,37.3300],
+  ['s9601515','Матвеевская',55.6800,37.3500],['s9601516','Минская',55.6900,37.3700],
+  ['s9601517','Поклонная',55.7000,37.3900],['s9601518','Кутузовская',55.7100,37.4100],
+  ['s9601519','Тестовская',55.7635,37.5245],['s9601520','Беговая',55.7735,37.5500],
+  ['s9601521','Белорусская',55.7765,37.5807],['s9601522','Савёловская',55.7924,37.5885],
+  ['s9601523','Марьина Роща',55.7980,37.6150],['s9601524','Рижская',55.7925,37.6338],
+  ['s9601525','Площадь трёх вокзалов',55.7763,37.6540],['s9601526','Курская',55.7582,37.6594],
+  ['s9601527','Серп и Молот',55.7480,37.6820],['s9601528','Нижегородская',55.7300,37.7300],
+  ['s9601529','Чухлинка',55.7200,37.7500],['s9601530','Кусково',55.7374,37.7925],
+  ['s9601531','Новогиреево',55.7516,37.8161],['s9601532','Реутов',55.7617,37.8585],
+  ['s9601533','Никольская',55.7700,37.8800],['s9601534','Салтыковская',55.7800,37.9000],
+  ['s9601535','Кучино',55.7900,37.9200],['s9601536','Железнодорожная',55.7457,38.0118],
+  ['s9601537','Ольгино',55.7500,38.0300],['s9601538','Купавна',55.7411,38.0902],
+  ['s9601539','Электроугли',55.7165,38.2204],['s9601540','Жуковский',55.6900,38.2400],
+  ['s9601541','Ильинская',55.6150,38.0100],['s9601542','Отдых',55.6050,38.0300],
+  ['s9601543','Раменское',55.5800,38.2300],
+  // МЦК
+  ['s9601601','Лихоборы',55.8400,37.5000],['s9601602','Коптево',55.8300,37.5200],
+  ['s9601603','Балтийская',55.8200,37.5400],['s9601604','Стрешнево',55.8135,37.4900],
+  ['s9601605','Панфиловская',55.8000,37.4700],['s9601606','Зорге',55.7900,37.4500],
+  ['s9601607','Хорошёво',55.7800,37.4300],['s9601608','Шелепиха',55.7700,37.4100],
+  ['s9601609','Деловой центр',55.7600,37.3900],['s9601610','Кутузовская',55.7100,37.4100],
+  ['s9601611','Лужники',55.7200,37.4300],['s9601612','Площадь Гагарина',55.7300,37.4500],
+  ['s9601613','Крымская',55.7400,37.4700],['s9601614','Верхние Котлы',55.7500,37.4900],
+  ['s9601615','ЗИЛ',55.7600,37.5100],['s9601616','Автозаводская',55.7700,37.5300],
+  ['s9601617','Дубровка',55.7800,37.5500],['s9601618','Угрешская',55.7900,37.5700],
+  ['s9601619','Новохохловская',55.7330,37.7150],['s9601620','Нижегородская',55.7300,37.7300],
+  ['s9601621','Андроновка',55.7400,37.7100],['s9601622','Шоссе Энтузиастов',55.7500,37.7500],
+  ['s9601623','Соколиная Гора',55.7600,37.7700],['s9601624','Измайлово',55.7700,37.7900],
+  ['s9601625','Локомотив',55.7800,37.8100],['s9601626','Бульвар Рокоссовского',55.7900,37.8300],
+  ['s9601627','Белокаменная',55.8000,37.8500],['s9601628','Ростокино',55.8100,37.8700],
+  ['s9601629','Ботанический сад',55.8200,37.8900],['s9601630','Владыкино',55.8300,37.9100],
+  ['s9601631','Окружная',55.9053,37.5480],['s9601632','Лихоборы',55.8400,37.5000],
+  // Пригород (основные)
+  ['s9601701','Пушкино',56.0103,37.8478],['s9601702','Сергиев Посад',56.3159,38.1342],
+  ['s9601703','Дмитров',56.3446,37.5207],['s9601704','Дубна',56.7326,37.1667],
+  ['s9601705','Тула',54.1930,37.6173],['s9601706','Серпухов',54.9170,37.4117],
+  ['s9601707','Калуга',54.5138,36.2612],['s9601708','Коломна',55.0794,38.7783],
+  ['s9601709','Рязань',54.6269,39.7412],['s9601710','Владимир',56.1290,40.4070],
+  ['s9601711','Истра',55.9190,36.8685],['s9601712','Звенигород',55.9760,36.8550],
+  ['s9601713','Дедовск',55.8665,37.1215],['s9601714','Новоиерусалимская',55.9200,36.8300],
+  ['s9601715','Яхрома',56.2900,37.4800],['s9601716','Вербилки',56.5300,37.6000],
+  ['s9601717','Талдом',56.7300,37.5300],['s9601718','Конаково',56.6500,36.7500],
+  ['s9601719','Клин',56.3300,36.7300],['s9601720','Солнечногорск',56.1800,36.9800],
+  ['s9601721','Можайск',55.5000,36.0200],['s9601722','Волоколамск',56.0400,35.9600],
+  ['s9601723','Шаховская',56.0900,35.5100],['s9601724','Ржев',56.2600,34.3300],
+  ['s9601725','Наро-Фоминск',55.3900,36.7300],['s9601726','Балабаново',55.1800,36.6500],
+  ['s9601727','Обнинск',55.1000,36.6100],['s9601728','Малоярославец',55.0100,36.4700],
+  ['s9601729','Чехов',55.1500,37.4700],['s9601730','Столбовая',55.2500,37.5000],
+  ['s9601731','Львовская',55.3200,37.5200],['s9601732','Климовск',55.3600,37.5300],
+  ['s9601733','Воскресенск',55.3200,38.6800],['s9601734','Луховицы',54.9700,39.0300],
+  ['s9601735','Зарайск',54.7600,38.8700],['s9601736','Озёры',54.8500,38.5500],
+  ['s9601737','Егорьевск',55.3800,39.0300],['s9601738','Шатура',55.5700,39.5400],
+  ['s9601739','Орехово-Зуево',55.8100,38.9800],['s9601740','Петушки',55.9300,39.4600],
+  ['s9601741','Ногинск',55.8500,38.4400],['s9601742','Электросталь',55.7800,38.4500],
+  ['s9601743','Павловский Посад',55.7800,38.6500],['s9601744','Дрезна',55.7400,38.8400],
+  ['s9601745','Куровское',55.5800,38.9200],['s9601746','Люберцы-2',55.6800,37.9000]
+];
+
+let stations = STATIONS_RAW.map(r => ({ code: r[0], title: r[1], lat: r[2], lng: r[3] }));
+let stationsCache = {};
+stations.forEach(s => { stationsCache[s.code] = [s.lat, s.lng]; });
+
+let currentUser = null;
+let trains = [];
+let liveTrains = [];
+let selected = null;
+let fromCode = '', fromTitle = '';
+let toCode = '', toTitle = '';
+let now = Date.now();
+let map = null;
+let markersLayer = null;
+let routeLine = null;
+
+document.querySelectorAll('.nav-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById('view-' + btn.dataset.view).classList.add('active');
+    if (btn.dataset.view === 'map' && map) setTimeout(() => map.invalidateSize(), 150);
+    if (btn.dataset.view === 'alerts') loadAlerts();
+  });
+});
+
+function showError(msg) {
+  const el = document.getElementById('err-box');
+  el.textContent = msg; el.classList.add('show');
+  document.getElementById('ok-box').classList.remove('show');
+}
+function clearError() { document.getElementById('err-box').classList.remove('show'); }
+function showOk(msg) {
+  const el = document.getElementById('ok-box');
+  el.textContent = msg; el.classList.add('show');
+  document.getElementById('err-box').classList.remove('show');
+}
+
+function initMap() {
+  map = L.map('map').setView([55.7558, 37.6173], 9);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '&copy; OpenStreetMap contributors',
+    maxZoom: 19
+  }).addTo(map);
+  markersLayer = L.layerGroup().addTo(map);
+}
+
+const trainIcon = L.divIcon({
+  className: '',
+  html: '<div style="background:#ff3b4f;width:14px;height:14px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 6px #ff3b4f"></div>',
+  iconSize: [14, 14], iconAnchor: [7, 7]
+});
+const selectedIcon = L.divIcon({
+  className: '',
+  html: '<div style="background:#3ddc84;width:16px;height:16px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 10px #3ddc84"></div>',
+  iconSize: [16, 16], iconAnchor: [8, 8]
+});
+
+function updateMapMarkers() {
+  if (!map || !markersLayer) return;
+  markersLayer.clearLayers();
+  if (routeLine) { map.removeLayer(routeLine); routeLine = null; }
+
+  liveTrains.forEach(({ thread, pos }) => {
+    const isSel = selected && selected.uid === thread.uid;
+    const m = L.marker([pos.pos[0], pos.pos[1]], { icon: isSel ? selectedIcon : trainIcon })
+      .bindPopup(`<b>№ ${thread.number}</b><br>${thread.title || ''}<br>${pos.segment.from?.title || ''} → ${pos.segment.to?.title || ''}<br>${(pos.progress * 100).toFixed(0)}%`);
+    m.on('click', () => { selected = thread; render(); });
+    markersLayer.addLayer(m);
+  });
+
+  if (selected) {
+    const pts = [];
+    selected.segments.forEach(s => {
+      const f = stationsCache[s.from?.codes?.yandex_code];
+      const t = stationsCache[s.to?.codes?.yandex_code];
+      if (f && t) pts.push(f, t);
+    });
+    if (pts.length > 1) {
+      routeLine = L.polyline(pts, { color: '#3ddc84', weight: 3, opacity: 0.8 }).addTo(map);
+      map.fitBounds(routeLine.getBounds(), { padding: [40, 40] });
+    }
+  }
+}
+
+function setupDropdown(inputId, dropdownId, onSelect) {
+  const input = document.getElementById(inputId);
+  const dropdown = document.getElementById(dropdownId);
+
+  const render = (q) => {
+    const query = (q || '').trim().toLowerCase();
+    const list = (query
+      ? stations.filter(s => s.title.toLowerCase().includes(query))
+      : stations
+    ).slice(0, 100);
+
+    if (!list.length) {
+      dropdown.innerHTML = '<div class="dropdown-item muted">Ничего не найдено</div>';
+    } else {
+      dropdown.innerHTML = list.map(s =>
+        `<div class="dropdown-item" data-code="${s.code}" data-title="${s.title.replace(/"/g, '&quot;')}">
+           <div style="color:#fff">${s.title}</div>
+           <div class="code">${s.code}</div>
+         </div>`).join('');
+      dropdown.querySelectorAll('.dropdown-item[data-code]').forEach(el => {
+        el.addEventListener('mousedown', (ev) => {
+          ev.preventDefault();
+          const code = el.getAttribute('data-code');
+          const title = el.getAttribute('data-title');
+          input.value = title;
+          dropdown.style.display = 'none';
+          onSelect(code, title);
+        });
+      });
+    }
+    dropdown.style.display = 'block';
+  };
+
+  input.addEventListener('input', () => { onSelect('', ''); render(input.value); });
+  input.addEventListener('focus', () => render(input.value));
+  input.addEventListener('blur', () => setTimeout(() => dropdown.style.display = 'none', 200));
+}
+
+setupDropdown('from-input', 'from-dropdown', (code, title) => { fromCode = code; fromTitle = title; });
+setupDropdown('to-input', 'to-dropdown', (code, title) => { toCode = code; toTitle = title; });
+
+async function search() {
+  clearError();
+  if (!fromCode || !toCode) { showError('Выберите станции из списка'); return; }
+  const btn = document.getElementById('search-btn');
+  btn.disabled = true; btn.textContent = 'Загрузка…';
+  try {
+    const date = document.getElementById('date-input').value;
+    const targetUrl = `${API}/search/?apikey=${API_KEY}&from=${fromCode}&to=${toCode}&transport_types=suburban&date=${date}&format=json&limit=100`;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 20000);
+    const r = await fetch(PROXY + encodeURIComponent(targetUrl), { signal: controller.signal });
+    clearTimeout(timeout);
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const data = await r.json();
+    if (data.error) throw new Error(data.error.text || JSON.stringify(data.error));
+
+    const segments = data.segments || [];
+    const byThread = {};
+    segments.forEach(seg => {
+      const t = seg.thread;
+      if (!t || !t.uid) return;
+      if (!byThread[t.uid]) {
+        byThread[t.uid] = { uid: t.uid, number: t.number, title: t.title, carrier: t.carrier?.title, segments: [] };
+      }
+      byThread[t.uid].segments.push(seg);
+    });
+    Object.values(byThread).forEach(th => {
+      th.segments.sort((a, b) => new Date(a.departure) - new Date(b.departure));
+    });
+    trains = Object.values(byThread);
+    selected = null;
+    if (!trains.length) showOk('Рейсов не найдено');
+    else showOk(`Найдено рейсов: ${trains.length}`);
+    render();
+  } catch (e) {
+    if (e.name === 'AbortError') showError('Таймаут: API не ответил за 20 секунд');
+    else showError('Ошибка API: ' + e.message);
+  } finally {
+    btn.disabled = false; btn.textContent = 'Найти электрички';
+  }
+}
+document.getElementById('search-btn').addEventListener('click', search);
+document.getElementById('schedule-refresh').addEventListener('click', search);
+
+function positionOf(thread) {
+  const segs = thread.segments;
+  if (!segs.length) return null;
+  const t = now;
+  for (let i = 0; i < segs.length; i++) {
+    const s = segs[i];
+    const dep = new Date(s.departure).getTime();
+    const arr = new Date(s.arrival).getTime();
+    if (t >= dep && t <= arr) {
+      const fromCoord = stationsCache[s.from?.codes?.yandex_code];
+      const toCoord = stationsCache[s.to?.codes?.yandex_code];
+      if (fromCoord && toCoord) {
+        const progress = (t - dep) / Math.max(arr - dep, 1);
+        return { pos: [fromCoord[0] + (toCoord[0] - fromCoord[0]) * progress, fromCoord[1] + (toCoord[1] - fromCoord[1]) * progress], segment: s, progress };
+      }
+      return null;
+    }
+  }
+  return null;
+}
+
+function render() {
+  liveTrains = trains.map(th => ({ thread: th, pos: positionOf(th) })).filter(x => x.pos);
+  const card = document.getElementById('trains-card');
+  const listEl = document.getElementById('train-list');
+  const countEl = document.getElementById('count-label');
+
+  if (!trains.length) card.style.display = 'none';
+  else {
+    card.style.display = 'block';
+    countEl.textContent = `${liveTrains.length} из ${trains.length}`;
+    if (!liveTrains.length) listEl.innerHTML = '<div class="muted">Сейчас нет поездов в пути по расписанию</div>';
+    else {
+      listEl.innerHTML = liveTrains.map(({ thread, pos }) => {
+        const cls = selected && selected.uid === thread.uid ? 'train-row selected' : 'train-row';
+        return `<div class="${cls}" data-uid="${thread.uid}">
+          <div><div class="num">№ ${thread.number} ${thread.title || ''}</div>
+          <div class="route">${pos.segment.from?.title || ''} → ${pos.segment.to?.title || ''}</div></div>
+          <div class="progress">${(pos.progress * 100).toFixed(0)}%</div></div>`;
+      }).join('');
+      listEl.querySelectorAll('.train-row').forEach(el => {
+        el.addEventListener('click', () => {
+          const uid = el.getAttribute('data-uid');
+          const found = liveTrains.find(x => x.thread.uid === uid);
+          if (found) { selected = found.thread; render(); }
+        });
+      });
+    }
+  }
+  if (!selected && liveTrains.length) selected = liveTrains[0].thread;
+  updateMapMarkers();
+
+  const schedEl = document.getElementById('schedule-list');
+  if (!trains.length) schedEl.innerHTML = '<div class="muted">Сначала выполните поиск на вкладке «Карта»</div>';
+  else {
+    schedEl.innerHTML = trains.map(th => {
+      const first = th.segments[0];
+      const last = th.segments[th.segments.length - 1];
+      const dep = new Date(first.departure).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+      const arr = new Date(last.arrival).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+      return `<div class="card"><div class="card-title">№ ${th.number} ${th.title || ''}</div>
+        <div class="muted">${first.from?.title || ''} → ${last.to?.title || ''}</div>
+        <div style="margin-top:8px;font-size:13px;color:#3ddc84;font-weight:600">${dep} — ${arr}</div>
+        <div class="muted" style="margin-top:4px">${th.carrier || ''}</div></div>`;
+    }).join('');
+  }
+}
+setInterval(() => { now = Date.now(); render(); }, 15000);
+
+async function apiData(action, body = null) {
+  const opts = { method: body ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json' } };
+  if (body) opts.body = JSON.stringify(body);
+  const r = await fetch(DATA_URL + action, opts);
+  return await r.json();
+}
+
+async function checkMe() {
+  try {
+    const res = await apiData('me');
+    currentUser = res.user || null;
+    updateAuthUI();
+  } catch {}
+}
+
+function updateAuthUI() {
+  const authCard = document.getElementById('auth-card');
+  const profileCard = document.getElementById('profile-card');
+  const adminCard = document.getElementById('admin-alert-card');
+  if (currentUser) {
+    authCard.style.display = 'none';
+    profileCard.style.display = 'block';
+    document.getElementById('profile-login').textContent = currentUser.login;
+    document.getElementById('profile-role').textContent = 'Роль: ' + (currentUser.role === 'admin' ? 'администратор' : 'пользователь');
+    if (currentUser.role === 'admin') adminCard.style.display = 'block';
+    else adminCard.style.display = 'none';
+  } else {
+    authCard.style.display = 'block';
+    profileCard.style.display = 'none';
+    adminCard.style.display = 'none';
+  }
+}
+
+async function loadAlerts() {
+  try {
+    const res = await apiData('alerts_list');
+    const box = document.getElementById('manual-alerts');
+    const list = res.alerts || [];
+    if (!list.length) box.innerHTML = '<div class="muted">Пока нет записей</div>';
+    else {
+      box.innerHTML = list.map(a => `<div class="alert manual">
+        <div style="color:#fff">${a.title}</div>
+        ${a.text ? `<div class="muted">${a.text}</div>` : ''}
+        <div class="src">Добавил: ${a.author || '—'}</div>
+        ${currentUser?.role === 'admin' ? `<button class="del" data-id="${a.id}">Удалить</button>` : ''}
+      </div>`).join('');
+      box.querySelectorAll('.del').forEach(btn => btn.addEventListener('click', async () => {
+        const id = btn.getAttribute('data-id');
+        await apiData('alerts_del', { id });
+        loadAlerts();
+      }));
+    }
+  } catch {}
+}
+
+async function loadCppkAlerts() {
+  const box = document.getElementById('cppk-alerts');
+  box.innerHTML = '<div class="muted">Загрузка…</div>';
+  try {
+    const target = 'https://www.central-ppk.ru/new/press/news/';
+    const r = await fetch(PROXY + encodeURIComponent(target));
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const html = await r.text();
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(html, 'text/html');
+    const links = Array.from(doc.querySelectorAll('a'));
+    const keywords = /отмен|изменен|ремонт|закрыт|ограничен|расписан/i;
+    const alerts = []; const seen = new Set();
+    links.forEach(a => {
+      const text = (a.textContent || '').trim();
+      const href = a.getAttribute('href') || '';
+      if (text.length > 15 && keywords.test(text) && !seen.has(text)) {
+        seen.add(text);
+        alerts.push({ title: text, url: href.startsWith('http') ? href : 'https://www.central-ppk.ru' + href });
+      }
+    });
+    box.innerHTML = alerts.length
+      ? alerts.slice(0, 20).map(a => `<div class="alert"><a href="${a.url}" target="_blank" rel="noreferrer">${a.title}</a><div class="src">ЦППК</div></div>`).join('')
+      : '<div class="muted">Уведомлений не найдено</div>';
+  } catch (e) {
+    box.innerHTML = '<div class="muted">Ошибка: ' + e.message + '</div>';
+  }
+}
+document.getElementById('alerts-btn').addEventListener('click', loadCppkAlerts);
+
+let authMode = 'login';
+document.getElementById('tab-login').addEventListener('click', () => { authMode = 'login'; document.getElementById('tab-login').classList.add('active'); document.getElementById('tab-register').classList.remove('active'); document.getElementById('auth-submit').textContent = 'Войти'; });
+document.getElementById('tab-register').addEventListener('click', () => { authMode = 'register'; document.getElementById('tab-register').classList.add('active'); document.getElementById('tab-login').classList.remove('active'); document.getElementById('auth-submit').textContent = 'Зарегистрироваться'; });
+
+document.getElementById('auth-submit').addEventListener('click', async () => {
+  const login = document.getElementById('auth-login').value.trim();
+  const password = document.getElementById('auth-password').value;
+  const msgEl = document.getElementById('auth-msg');
+  msgEl.classList.remove('show');
+  if (!login || !password) { msgEl.textContent = 'Введите логин и пароль'; msgEl.classList.add('show'); return; }
+  try {
+    const res = await apiData(authMode, { login, password });
+    if (res.error) { msgEl.textContent = res.error; msgEl.classList.add('show'); return; }
+    await checkMe();
+    document.getElementById('auth-login').value = '';
+    document.getElementById('auth-password').value = '';
+  } catch (e) {
+    msgEl.textContent = 'Ошибка: ' + e.message; msgEl.classList.add('show');
+  }
+});
+
+document.getElementById('logout-btn').addEventListener('click', async () => {
+  await apiData('logout');
+  currentUser = null;
+  updateAuthUI();
+});
+
+document.getElementById('manual-add').addEventListener('click', async () => {
+  const title = document.getElementById('manual-title').value.trim();
+  const text = document.getElementById('manual-text').value.trim();
+  if (!title) return;
+  const res = await apiData('alerts_add', { title, text });
+  if (res.ok) {
+    document.getElementById('manual-title').value = '';
+    document.getElementById('manual-text').value = '';
+    loadAlerts();
+  }
+});
+
+(function init() {
+  document.getElementById('date-input').value = new Date().toISOString().slice(0, 10);
+  initMap();
+  checkMe();
+  loadAlerts();
+  render();
+})();
+</script>
+</body>
+</html>
