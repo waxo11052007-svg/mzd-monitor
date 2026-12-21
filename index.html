@@ -1,0 +1,498 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>МЖД Монитор</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; font-family: system-ui, sans-serif; }
+  #app { display: flex; height: 100vh; }
+  #sidebar {
+    width: 340px; background: #1e1e2e; color: #e0e0e0; padding: 16px;
+    overflow-y: auto; display: flex; flex-direction: column; gap: 12px;
+    flex-shrink: 0;
+  }
+  #sidebar h1 { font-size: 18px; color: #fff; }
+  label { font-size: 12px; color: #aaa; display: block; margin-bottom: 4px; }
+  input, select, button { font-family: inherit; }
+  input, select {
+    width: 100%; padding: 8px; border-radius: 6px; border: 1px solid #444;
+    background: #2a2a3c; color: #fff; font-size: 13px;
+  }
+  button {
+    padding: 10px; border: none; border-radius: 6px; background: #e63946;
+    color: #fff; font-weight: 600; cursor: pointer; font-size: 13px;
+  }
+  button:disabled { background: #555; cursor: not-allowed; }
+  #map { flex: 1; position: relative; }
+  .leaflet-container { height: 100%; width: 100%; background: #111; }
+  .status-bar {
+    position: absolute; bottom: 12px; left: 12px; z-index: 1000;
+    background: rgba(30,30,46,0.9); color: #fff; padding: 6px 12px;
+    border-radius: 6px; font-size: 12px;
+  }
+  .legend {
+    position: absolute; top: 12px; right: 12px; z-index: 1000;
+    background: rgba(30,30,46,0.9); color: #fff; padding: 8px 12px;
+    border-radius: 6px; font-size: 11px; line-height: 1.6;
+  }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; }
+  .train-item {
+    background: #2a2a3c; border-radius: 6px; padding: 8px; font-size: 12px;
+    cursor: pointer; border-left: 3px solid #e63946; margin-top: 6px;
+  }
+  .train-item.selected { border-left-color: #4ade80; background: #33334d; }
+  .train-item .num { font-weight: 700; color: #fff; }
+  .train-item .time { color: #aaa; }
+  .dropdown {
+    position: absolute; top: 100%; left: 0; right: 0; z-index: 2000;
+    background: #2a2a3c; border: 1px solid #444; border-radius: 6px;
+    max-height: 260px; overflow-y: auto; margin-top: 4px;
+  }
+  .dropdown-item {
+    padding: 6px 8px; font-size: 12px; cursor: pointer;
+    border-bottom: 1px solid #333;
+  }
+  .dropdown-item:hover { background: #3a3a55; }
+  .alert-item {
+    border-radius: 6px; padding: 6px; font-size: 11px; margin-top: 4px;
+  }
+  .alert-cppk { background: #3a2020; border-left: 3px solid #f59e0b; }
+  .alert-manual { background: #202a3a; border-left: 3px solid #0ea5e9; }
+  .alert-item a { color: #fbbf24; text-decoration: none; }
+  .muted { color: #888; font-size: 11px; }
+  .rel { position: relative; }
+
+  /* На телефоне: панель сверху, карта снизу */
+  @media (max-width: 768px) {
+    #app { flex-direction: column; }
+    #sidebar { width: 100%; height: 45vh; }
+    #map { height: 55vh; }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <aside id="sidebar">
+    <h1>🚆 МЖД Монитор</h1>
+
+    <div>
+      <label id="stations-label">Откуда (станции загружаются…)</label>
+      <div class="rel">
+        <input id="from-input" placeholder="Например: Москва" autocomplete="off" />
+        <div id="from-dropdown" class="dropdown" style="display:none"></div>
+      </div>
+    </div>
+
+    <div>
+      <label>Куда</label>
+      <div class="rel">
+        <input id="to-input" placeholder="Например: Химки" autocomplete="off" />
+        <div id="to-dropdown" class="dropdown" style="display:none"></div>
+      </div>
+    </div>
+
+    <div>
+      <label>Дата</label>
+      <input id="date-input" type="date" />
+    </div>
+
+    <button id="search-btn">Найти электрички</button>
+    <div id="error" style="color:#ff6b6b;font-size:12px"></div>
+
+    <div>
+      <label id="count-label">Найдено: 0 | В пути: 0</label>
+      <div id="train-list"></div>
+    </div>
+
+    <hr style="border-color:#333;margin:8px 0" />
+
+    <div>
+      <label style="font-weight:700;color:#fff">⚠️ Отмены / изменения</label>
+      <div class="muted" style="margin-bottom:6px">Парсинг ЦППК (не офиц.) + ручной ввод</div>
+      <button id="alerts-btn" style="background:#555">Обновить уведомления ЦППК</button>
+      <div id="cppk-alerts"></div>
+
+      <div style="margin-top:8px">
+        <label>Ручное уведомление</label>
+        <input id="manual-title" placeholder="Заголовок (напр. Отмена №6123)" style="margin-bottom:4px" />
+        <input id="manual-text" placeholder="Описание / период" style="margin-bottom:4px" />
+        <button id="manual-add" style="background:#0ea5e9">Добавить</button>
+      </div>
+      <div id="manual-alerts"></div>
+    </div>
+  </aside>
+
+  <div id="map"></div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+// ====== НАСТРОЙКА ======
+// Вставь сюда свой ключ Яндекс.Расписаний
+const API_KEY = 'ВСТАВЬ_СЮДА_СВОЙ_КЛЮЧ';
+const API = 'https://api.rasp.yandex-net.ru/v3.0';
+
+// ====== СОСТОЯНИЕ ======
+let stations = [];
+let stationsCache = {};
+let trains = [];
+let liveTrains = [];
+let selected = null;
+let fromCode = '';
+let toCode = '';
+let now = Date.now();
+
+// ====== КАРТА ======
+const map = L.map('map').setView([55.7558, 37.6173], 9);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  attribution: '&copy; OpenStreetMap contributors'
+}).addTo(map);
+L.tileLayer('https://tiles.openrailwaymap.org/standard/{z}/{x}/{y}.png', {
+  attribution: '&copy; OpenRailwayMap', zIndex: 2, opacity: 0.6
+}).addTo(map);
+
+const trainIcon = L.divIcon({
+  className: '',
+  html: '<div style="background:#e63946;width:14px;height:14px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 6px #e63946"></div>',
+  iconSize: [14, 14], iconAnchor: [7, 7]
+});
+const selectedIcon = L.divIcon({
+  className: '',
+  html: '<div style="background:#4ade80;width:16px;height:16px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 10px #4ade80"></div>',
+  iconSize: [16, 16], iconAnchor: [8, 8]
+});
+
+const markersLayer = L.layerGroup().addTo(map);
+let routeLine = null;
+
+// Легенда и статус-бар
+const legend = document.createElement('div');
+legend.className = 'legend';
+legend.innerHTML =
+  '<div><span class="dot" style="background:#e63946"></span>Поезд в пути (расчётно)</div>' +
+  '<div><span class="dot" style="background:#4ade80"></span>Выбранный поезд</div>' +
+  '<div class="muted" style="margin-top:4px">Позиция — расчёт по расписанию, не GPS</div>';
+document.getElementById('map').appendChild(legend);
+
+const statusBar = document.createElement('div');
+statusBar.className = 'status-bar';
+document.getElementById('map').appendChild(statusBar);
+
+// ====== ЗАГРУЗКА СТАНЦИЙ ======
+async function loadStations() {
+  try {
+    const r = await fetch(`${API}/stations_list/?apikey=${API_KEY}&format=json`);
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const data = await r.json();
+    const out = [];
+    const walk = (obj) => {
+      if (!obj) return;
+      if (Array.isArray(obj)) { obj.forEach(walk); return; }
+      if (typeof obj !== 'object') return;
+      if (obj.codes && obj.codes.yandex_code && obj.title && obj.latitude && obj.longitude) {
+        const type = obj.station_type || obj.transport_type || '';
+        if (/train|suburban|station|platform/i.test(type) || obj.transport_type === 'train') {
+          out.push({
+            code: obj.codes.yandex_code,
+            title: obj.title,
+            lat: obj.latitude,
+            lng: obj.longitude
+          });
+        }
+      }
+      Object.values(obj).forEach(walk);
+    };
+    walk(data);
+    const seen = new Set();
+    stations = out.filter(s => {
+      if (seen.has(s.code)) return false;
+      seen.add(s.code);
+      return true;
+    }).sort((a, b) => a.title.localeCompare(b.title, 'ru'));
+    stations.forEach(s => { stationsCache[s.code] = [s.lat, s.lng]; });
+    document.getElementById('stations-label').textContent =
+      `Откуда (станций: ${stations.length})`;
+  } catch (e) {
+    console.error('stations error', e);
+    document.getElementById('stations-label').textContent = 'Откуда (ошибка загрузки станций)';
+  }
+}
+
+// ====== ВЫПАДАЮЩИЙ СПИСОК ======
+function setupDropdown(inputId, dropdownId, onSelect) {
+  const input = document.getElementById(inputId);
+  const dropdown = document.getElementById(dropdownId);
+
+  const render = (q) => {
+    const query = (q || '').trim().toLowerCase();
+    const list = (query
+      ? stations.filter(s => s.title.toLowerCase().includes(query))
+      : stations
+    ).slice(0, 100);
+    if (!list.length) {
+      dropdown.innerHTML = '<div class="dropdown-item muted">Ничего не найдено</div>';
+    } else {
+      dropdown.innerHTML = list.map(s =>
+        `<div class="dropdown-item" data-code="${s.code}">
+           <div style="color:#fff">${s.title}</div>
+           <div class="muted" style="font-size:10px">${s.code}</div>
+         </div>`
+      ).join('');
+      dropdown.querySelectorAll('.dropdown-item[data-code]').forEach(el => {
+        el.addEventListener('mousedown', (ev) => {
+          ev.preventDefault();
+          const code = el.getAttribute('data-code');
+          const st = stations.find(x => x.code === code);
+          input.value = st ? st.title : '';
+          dropdown.style.display = 'none';
+          onSelect(code);
+        });
+      });
+    }
+    dropdown.style.display = 'block';
+  };
+
+  input.addEventListener('input', () => { onSelect(''); render(input.value); });
+  input.addEventListener('focus', () => render(input.value));
+  input.addEventListener('blur', () => setTimeout(() => dropdown.style.display = 'none', 200));
+}
+
+setupDropdown('from-input', 'from-dropdown', (code) => { fromCode = code; });
+setupDropdown('to-input', 'to-dropdown', (code) => { toCode = code; });
+
+// ====== ПОИСК ======
+async function search() {
+  const errEl = document.getElementById('error');
+  errEl.textContent = '';
+  if (!fromCode || !toCode) { errEl.textContent = 'Выберите станции'; return; }
+  const btn = document.getElementById('search-btn');
+  btn.disabled = true; btn.textContent = 'Загрузка…';
+  try {
+    const date = document.getElementById('date-input').value;
+    const url = `${API}/search/?apikey=${API_KEY}&from=${fromCode}&to=${toCode}&transport_types=suburban&date=${date}&format=json&limit=100`;
+    const r = await fetch(url);
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const data = await r.json();
+    const segments = data.segments || [];
+    const byThread = {};
+    segments.forEach(seg => {
+      const t = seg.thread;
+      if (!t || !t.uid) return;
+      if (!byThread[t.uid]) {
+        byThread[t.uid] = {
+          uid: t.uid, number: t.number, title: t.title,
+          carrier: t.carrier && t.carrier.title, segments: []
+        };
+      }
+      byThread[t.uid].segments.push(seg);
+    });
+    Object.values(byThread).forEach(th => {
+      th.segments.sort((a, b) => new Date(a.departure) - new Date(b.departure));
+    });
+    trains = Object.values(byThread);
+    selected = null;
+  } catch (e) {
+    errEl.textContent = 'Ошибка: ' + e.message;
+  } finally {
+    btn.disabled = false; btn.textContent = 'Найти электрички';
+  }
+}
+
+document.getElementById('search-btn').addEventListener('click', search);
+
+// ====== РАСЧЁТ ПОЗИЦИИ ======
+function positionOf(thread) {
+  const segs = thread.segments;
+  if (!segs.length) return null;
+  const t = now;
+  for (let i = 0; i < segs.length; i++) {
+    const s = segs[i];
+    const dep = new Date(s.departure).getTime();
+    const arr = new Date(s.arrival).getTime();
+    if (t >= dep && t <= arr) {
+      const fromCodeS = s.from && s.from.codes && s.from.codes.yandex_code;
+      const toCodeS = s.to && s.to.codes && s.to.codes.yandex_code;
+      const fromCoord = stationsCache[fromCodeS];
+      const toCoord = stationsCache[toCodeS];
+      if (fromCoord && toCoord) {
+        const progress = (t - dep) / Math.max(arr - dep, 1);
+        return {
+          pos: [
+            fromCoord[0] + (toCoord[0] - fromCoord[0]) * progress,
+            fromCoord[1] + (toCoord[1] - fromCoord[1]) * progress
+          ],
+          segment: s, progress
+        };
+      }
+      return null;
+    }
+  }
+  return null;
+}
+
+// ====== ОБНОВЛЕНИЕ UI ======
+function render() {
+  // Список поездов в пути
+  liveTrains = trains.map(th => ({ thread: th, pos: positionOf(th) })).filter(x => x.pos);
+  const listEl = document.getElementById('train-list');
+  document.getElementById('count-label').textContent =
+    `Найдено: ${trains.length} | В пути: ${liveTrains.length}`;
+
+  if (!liveTrains.length) {
+    listEl.innerHTML = trains.length
+      ? '<div class="muted" style="font-size:12px;margin-top:6px">Сейчас нет поездов в пути</div>'
+      : '';
+  } else {
+    listEl.innerHTML = liveTrains.map(({ thread, pos }) => {
+      const cls = selected && selected.uid === thread.uid ? 'train-item selected' : 'train-item';
+      return `<div class="${cls}" data-uid="${thread.uid}">
+        <div class="num">№ ${thread.number} ${thread.title || ''}</div>
+        <div class="time">${(pos.segment.from && pos.segment.from.title) || ''} → ${(pos.segment.to && pos.segment.to.title) || ''}</div>
+      </div>`;
+    }).join('');
+    listEl.querySelectorAll('.train-item').forEach(el => {
+      el.addEventListener('click', () => {
+        const uid = el.getAttribute('data-uid');
+        const found = liveTrains.find(x => x.thread.uid === uid);
+        if (found) { selected = found.thread; render(); }
+      });
+    });
+  }
+
+  if (!selected && liveTrains.length) selected = liveTrains[0].thread;
+
+  // Маркеры на карте
+  markersLayer.clearLayers();
+  liveTrains.forEach(({ thread, pos }) => {
+    const isSel = selected && selected.uid === thread.uid;
+    L.marker(pos.pos, { icon: isSel ? selectedIcon : trainIcon })
+      .bindPopup(
+        `<b>№ ${thread.number}</b><br>${thread.title || ''}<br>` +
+        `${(pos.segment.from && pos.segment.from.title) || ''} → ${(pos.segment.to && pos.segment.to.title) || ''}<br>` +
+        `Прогресс: ${(pos.progress * 100).toFixed(0)}%`
+      )
+      .addTo(markersLayer);
+  });
+
+  // Полилиния выбранного маршрута
+  if (routeLine) { map.removeLayer(routeLine); routeLine = null; }
+  if (selected) {
+    const pts = [];
+    selected.segments.forEach(s => {
+      const f = stationsCache[s.from && s.from.codes && s.from.codes.yandex_code];
+      const t = stationsCache[s.to && s.to.codes && s.to.codes.yandex_code];
+      if (f && t) { pts.push(f, t); }
+    });
+    if (pts.length > 1) {
+      routeLine = L.polyline(pts, { color: '#4ade80', weight: 3, opacity: 0.8 }).addTo(map);
+      map.fitBounds(pts, { padding: [40, 40] });
+    }
+  }
+
+  statusBar.textContent = 'Обновлено: ' +
+    new Date(now).toLocaleTimeString('ru-RU') + ' · Расчёт по расписанию';
+}
+
+// Тик каждые 15 секунд
+setInterval(() => { now = Date.now(); render(); }, 15000);
+
+// ====== УВЕДОМЛЕНИЯ ЦППК ======
+async function loadCppkAlerts() {
+  const box = document.getElementById('cppk-alerts');
+  box.innerHTML = '<div class="muted">Загрузка…</div>';
+  try {
+    const proxy = 'https://api.allorigins.win/raw?url=';
+    const target = 'https://www.central-ppk.ru/new/press/news/';
+    const r = await fetch(proxy + encodeURIComponent(target));
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const html = await r.text();
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(html, 'text/html');
+    const links = Array.from(doc.querySelectorAll('a'));
+    const keywords = /отмен|изменен|ремонт|закрыт|ограничен|расписан/i;
+    const alerts = [];
+    const seen = new Set();
+    links.forEach(a => {
+      const text = (a.textContent || '').trim();
+      const href = a.getAttribute('href') || '';
+      if (text.length > 15 && keywords.test(text) && !seen.has(text)) {
+        seen.add(text);
+        alerts.push({
+          title: text,
+          url: href.startsWith('http') ? href : 'https://www.central-ppk.ru' + href
+        });
+      }
+    });
+    if (!alerts.length) {
+      box.innerHTML = '<div class="muted">Уведомлений не найдено</div>';
+    } else {
+      box.innerHTML = alerts.slice(0, 20).map(a =>
+        `<div class="alert-item alert-cppk">
+           <a href="${a.url}" target="_blank" rel="noreferrer">${a.title}</a>
+           <div class="muted" style="font-size:10px">ЦППК (парсинг)</div>
+         </div>`
+      ).join('');
+    }
+  } catch (e) {
+    box.innerHTML = '<div class="muted">Не удалось получить уведомления: ' + e.message + '</div>';
+  }
+}
+document.getElementById('alerts-btn').addEventListener('click', loadCppkAlerts);
+
+// ====== РУЧНЫЕ УВЕДОМЛЕНИЯ ======
+const MANUAL_KEY = 'mzd_manual_alerts';
+function loadManual() {
+  try { return JSON.parse(localStorage.getItem(MANUAL_KEY) || '[]'); }
+  catch { return []; }
+}
+function saveManual(list) {
+  localStorage.setItem(MANUAL_KEY, JSON.stringify(list));
+}
+function renderManual() {
+  const list = loadManual();
+  const box = document.getElementById('manual-alerts');
+  box.innerHTML = list.map(a => `
+    <div class="alert-item alert-manual">
+      <div style="color:#fff">${a.title}</div>
+      ${a.text ? `<div class="muted">${a.text}</div>` : ''}
+      <button data-id="${a.id}" class="manual-del"
+        style="background:transparent;color:#ff6b6b;font-size:10px;padding:0;margin-top:2px">Удалить</button>
+    </div>
+  `).join('');
+  box.querySelectorAll('.manual-del').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const id = btn.getAttribute('data-id');
+      saveManual(loadManual().filter(x => x.id !== id));
+      renderManual();
+    });
+  });
+}
+document.getElementById('manual-add').addEventListener('click', () => {
+  const title = document.getElementById('manual-title').value.trim();
+  const text = document.getElementById('manual-text').value.trim();
+  if (!title) return;
+  const list = loadManual();
+  list.unshift({
+    id: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now())),
+    title, text
+  });
+  saveManual(list);
+  document.getElementById('manual-title').value = '';
+  document.getElementById('manual-text').value = '';
+  renderManual();
+});
+
+// ====== СТАРТ ======
+(function init() {
+  const d = new Date();
+  document.getElementById('date-input').value = d.toISOString().slice(0, 10);
+  renderManual();
+  loadStations();
+  render();
+})();
+</script>
+</body>
+</html>
